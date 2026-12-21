@@ -14,10 +14,10 @@ FALLBACK = "Insufficient information."
 @lru_cache(maxsize=1)
 def get_collection():
     client = chromadb.PersistentClient(path=str(DB_PATH))
-    return client.get_collection(name="employee_handbook", embedding_function=None)
+    return client.get_collection(name="employee_handbook_v2", embedding_function=None)
 
 
-def retrieve(question: str) -> list[dict]:
+def retrieve(company_id: str, question: str) -> list[dict]:
     response = requests.post(
         f"{OLLAMA}/embed",
         json={"model": "all-minilm", "input": question},
@@ -25,12 +25,19 @@ def retrieve(question: str) -> list[dict]:
     )
     response.raise_for_status()
     embedding = response.json()["embeddings"][0]
-    results = get_collection().query(query_embeddings=[embedding], n_results=3)
+    results = get_collection().query(
+        query_embeddings=[embedding],
+        n_results=3,
+        where={"company_id": company_id},
+    )
 
     chunks = []
     for text, metadata, distance in zip(
         results["documents"][0], results["metadatas"][0], results["distances"][0]
     ):
+        # Fail closed if the database ever returns an unexpected owner.
+        if not metadata or metadata.get("company_id") != company_id:
+            raise RuntimeError("Unexpected document owner")
         # Assumes the collection was created with cosine distance.
         score = 1 - distance
         if score >= MIN_SIMILARITY:
@@ -41,8 +48,8 @@ def retrieve(question: str) -> list[dict]:
     return chunks
 
 
-def ask_question(question: str) -> dict:
-    chunks = retrieve(question)
+def ask_question(company_id: str, question: str) -> dict:
+    chunks = retrieve(company_id, question)
     if not chunks:
         return {"answer": FALLBACK, "sources": []}
 
