@@ -4,7 +4,9 @@ from alembic import context
 
 from database import Base, engine
 from company import Company
-
+from role import Role
+from user import User
+from api_key import ApiKey
 
 # Alembic configuration
 config = context.config
